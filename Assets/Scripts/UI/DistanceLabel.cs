@@ -1,4 +1,5 @@
 using UnityEngine;
+using UnityEngine.UI;
 using TMPro;
 
 public class DistanceLabel : MonoBehaviour
@@ -7,10 +8,11 @@ public class DistanceLabel : MonoBehaviour
 
     [SerializeField] NavigationController navigation;
     [SerializeField] TMP_Text label;
+    [SerializeField] GameObject separator;
 
-    readonly string hidden = "\u2014";
     string[] meterLabels;
     int shown = int.MinValue;
+    LayoutElement layout;
 
     void Awake()
     {
@@ -18,8 +20,8 @@ public class DistanceLabel : MonoBehaviour
         for (int i = 0; i < CacheSize; i++)
             meterLabels[i] = i + " m";
 
-        if (label != null)
-            label.text = hidden;
+        layout = GetComponent<LayoutElement>();
+        Apply(string.Empty, false);
     }
 
     void OnEnable()
@@ -40,17 +42,26 @@ public class DistanceLabel : MonoBehaviour
         if (label == null || meterLabels == null)
             return;
 
-        float meters = navigation != null ? navigation.RouteLengthMeters : -1f;
-        int whole = meters < 0f ? -1 : Mathf.FloorToInt(meters);
+        float meters = navigation != null ? navigation.RemainingMeters : -1f;
+        int whole = meters < 0f ? -1 : Mathf.RoundToInt(meters);
         if (whole == shown)
             return;
 
         shown = whole;
         if (whole < 0)
-            label.text = hidden;
+            Apply(string.Empty, false);
         else if (whole >= CacheSize)
-            label.text = meterLabels[CacheSize - 1];
+            Apply(meterLabels[CacheSize - 1], true);
         else
-            label.text = meterLabels[whole];
+            Apply(meterLabels[whole], true);
+    }
+
+    void Apply(string text, bool visible)
+    {
+        label.text = text;
+        if (layout != null)
+            layout.ignoreLayout = !visible;
+        if (separator != null && separator.activeSelf != visible)
+            separator.SetActive(visible);
     }
 }

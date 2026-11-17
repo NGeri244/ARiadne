@@ -37,52 +37,53 @@ public class ChevronPool : MonoBehaviour
             pool.Release(warmed[i]);
     }
 
+    // Places one chevron per segment midpoint, reusing the chevrons that are already visible.
     public void Show(IReadOnlyList<Vector3> localPoints)
     {
-        Hide();
-
-        if (pool == null || graphSpace == null || prefab == null || localPoints == null || localPoints.Count < 2)
-            return;
-
-        int segments = localPoints.Count - 1;
-        if (segments > MaxSize)
-            segments = MaxSize;
-
-        for (int i = 0; i < segments; i++)
+        int used = 0;
+        if (pool != null && graphSpace != null && localPoints != null)
         {
-            Vector3 a = graphSpace.TransformPoint(localPoints[i]);
-            Vector3 b = graphSpace.TransformPoint(localPoints[i + 1]);
-            Vector3 flat = b - a;
-            flat.y = 0f;
-            if (flat.sqrMagnitude < MinSegmentSqr)
-                continue;
+            for (int i = 0; i + 1 < localPoints.Count && used < MaxSize; i++)
+            {
+                Vector3 a = graphSpace.TransformPoint(localPoints[i]);
+                Vector3 b = graphSpace.TransformPoint(localPoints[i + 1]);
+                Vector3 flat = b - a;
+                flat.y = 0f;
+                if (flat.sqrMagnitude < MinSegmentSqr)
+                    continue;
 
-            Transform chevron = pool.Get();
-            active[activeCount] = chevron;
-            activeCount++;
+                if (used == activeCount)
+                {
+                    active[activeCount] = pool.Get();
+                    activeCount++;
+                }
 
-            Vector3 mid = (a + b) * 0.5f;
-            mid.y += FloorLiftMeters;
-            chevron.SetPositionAndRotation(mid, Quaternion.LookRotation(flat, Vector3.up));
+                Vector3 mid = (a + b) * 0.5f;
+                mid.y += FloorLiftMeters;
+                active[used].SetPositionAndRotation(mid, Quaternion.LookRotation(flat, Vector3.up));
+                used++;
+            }
         }
+
+        ReleaseFrom(used);
     }
 
     public void Hide()
     {
-        if (pool == null)
-        {
-            activeCount = 0;
-            return;
-        }
+        ReleaseFrom(0);
+    }
 
-        for (int i = 0; i < activeCount; i++)
+    void ReleaseFrom(int index)
+    {
+        for (int i = index; i < activeCount; i++)
         {
-            if (active[i] != null)
+            if (active[i] != null && pool != null)
                 pool.Release(active[i]);
             active[i] = null;
         }
 
-        activeCount = 0;
+        if (activeCount > index)
+            activeCount = index;
     }
 
     Transform CreateInstance()

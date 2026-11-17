@@ -50,6 +50,20 @@ public class GraphAligner : MonoBehaviour
         Aligned?.Invoke();
     }
 
+    // Camera position in graph space, flattened onto the graph floor.
+    public bool TryGetViewerPosition(out Vector3 graphPosition)
+    {
+        if (!IsAligned || graphSpace == null || viewCamera == null)
+        {
+            graphPosition = default;
+            return false;
+        }
+
+        graphPosition = graphSpace.InverseTransformPoint(viewCamera.position);
+        graphPosition.y = 0f;
+        return true;
+    }
+
     public void ResetAlignment()
     {
         IsAligned = false;

@@ -16,9 +16,46 @@ public class DestinationPicker : MonoBehaviour
 
     Image selectedImage;
 
+    void OnEnable()
+    {
+        if (map != null)
+            map.GraphChanged += Rebuild;
+    }
+
+    void OnDisable()
+    {
+        if (map != null)
+            map.GraphChanged -= Rebuild;
+    }
+
     void Start()
     {
         Fill();
+    }
+
+    void Rebuild()
+    {
+        ClearButtons();
+        Fill();
+        if (navigation != null)
+            navigation.SetDestination(string.Empty);
+    }
+
+    void ClearButtons()
+    {
+        selectedImage = null;
+        if (listRoot == null)
+            return;
+
+        for (int i = listRoot.childCount - 1; i >= 0; i--)
+        {
+            Transform child = listRoot.GetChild(i);
+            if (template != null && child.gameObject == template.gameObject)
+                continue;
+
+            child.gameObject.SetActive(false);
+            Destroy(child.gameObject);
+        }
     }
 
     void Fill()
