@@ -83,6 +83,7 @@ public class DestinationPicker : MonoBehaviour
             string id = node.id;
             RoomPress press = button.gameObject.AddComponent<RoomPress>();
             press.Bind(this, id);
+            button.gameObject.AddComponent<PressScale>();
         }
     }
 

@@ -16,6 +16,15 @@ public class ChevronPool : MonoBehaviour
     readonly Transform[] active = new Transform[MaxSize];
     int activeCount;
 
+    public bool Suppressed { get; private set; }
+
+    public void SetSuppressed(bool value)
+    {
+        Suppressed = value;
+        if (value)
+            Hide();
+    }
+
     void Awake()
     {
         if (container == null)
@@ -41,7 +50,7 @@ public class ChevronPool : MonoBehaviour
     public void Show(IReadOnlyList<Vector3> localPoints)
     {
         int used = 0;
-        if (pool != null && graphSpace != null && localPoints != null)
+        if (!Suppressed && pool != null && graphSpace != null && localPoints != null)
         {
             for (int i = 0; i + 1 < localPoints.Count && used < MaxSize; i++)
             {
@@ -52,10 +61,16 @@ public class ChevronPool : MonoBehaviour
                 if (flat.sqrMagnitude < MinSegmentSqr)
                     continue;
 
-                if (used == activeCount)
+                bool spawned = used == activeCount;
+                if (spawned)
                 {
                     active[activeCount] = pool.Get();
+                    active[activeCount].localScale = Vector3.zero;
                     activeCount++;
+                    if (UiMotion.Current != null)
+                        UiMotion.Current.PlayScale(active[used], Vector3.one, 0.2f);
+                    else
+                        active[used].localScale = Vector3.one;
                 }
 
                 Vector3 mid = (a + b) * 0.5f;
@@ -78,7 +93,12 @@ public class ChevronPool : MonoBehaviour
         for (int i = index; i < activeCount; i++)
         {
             if (active[i] != null && pool != null)
+            {
+                if (UiMotion.Current != null)
+                    UiMotion.Current.Cancel(active[i]);
+                active[i].localScale = Vector3.one;
                 pool.Release(active[i]);
+            }
             active[i] = null;
         }
 

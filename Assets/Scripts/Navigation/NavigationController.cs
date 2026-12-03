@@ -58,6 +58,12 @@ public class NavigationController : MonoBehaviour
         aligner.AlignmentReset -= HandleAlignmentReset;
     }
 
+    public void RefreshRoute()
+    {
+        startId = null;
+        recalculateTimer = 0f;
+    }
+
     public void SetDestination(string nodeId)
     {
         destinationId = nodeId ?? string.Empty;
