@@ -3,15 +3,18 @@ using UnityEngine;
 
 public class SurveySession : MonoBehaviour
 {
-    public const string NeedPlacement = "Tap Start here before adding a point";
-    public const string ScanFailed = "No ARiadne QR code found";
-    public const string TooBig = "Graph is too large for one QR code";
+    public const string NeedPlacement = "Set your position before adding a point";
+    public const string ScanFailed = "No ARiadne code found. Move closer and try again.";
+    public const string TooBig = "This map is too large for one QR code.";
 
     const float MinSeparation = 0.4f;
-    const string TooClose = "Move at least 0.4 m from the previous point";
-    const string NeedPoint = "Add a point first";
-    const string ScanOk = "Graph loaded";
-    const string NoPoints = "No points yet. Add the first point where you stand";
+    const float LinkReach = 1.5f;
+    const string TooClose = "Move at least 0.4 m from the previous point.";
+    const string NeedPoint = "Add a point first.";
+    const string ScanOk = "Map loaded.";
+    const string NoPoints = "No points yet. Add the first one where you stand.";
+    const string NeedLinkTarget = "Stand on another point to link it.";
+    const string AlreadyLinked = "These points are already linked.";
 
     [SerializeField] MapManager map;
     [SerializeField] GraphAligner aligner;
@@ -20,6 +23,7 @@ public class SurveySession : MonoBehaviour
     readonly List<GraphLink> links = new List<GraphLink>(16);
 
     string parentId;
+    GraphLink lastLink;
     int nextNumber = 1;
 
     public string Note { get; private set; }
@@ -104,8 +108,66 @@ public class SurveySession : MonoBehaviour
         RefreshSummary();
     }
 
+    // Joins the current point with the one the viewer stands on, which closes a loop in the map.
+    public void LinkHere()
+    {
+        if (aligner == null || !aligner.TryGetViewerPosition(out Vector3 viewer))
+        {
+            Note = NeedPlacement;
+            return;
+        }
+
+        if (Find(parentId) == null)
+        {
+            Note = NeedPoint;
+            return;
+        }
+
+        string targetId = null;
+        float nearest = LinkReach * LinkReach;
+        for (int i = 0; i < points.Count; i++)
+        {
+            if (points[i].id == parentId)
+                continue;
+
+            float sqr = FlatSqr(viewer.x, viewer.z, points[i].x, points[i].z);
+            if (sqr <= nearest)
+            {
+                nearest = sqr;
+                targetId = points[i].id;
+            }
+        }
+
+        if (targetId == null)
+        {
+            Note = NeedLinkTarget;
+            return;
+        }
+
+        int count = links.Count;
+        RememberLink(parentId, targetId);
+        if (links.Count == count)
+        {
+            Note = AlreadyLinked;
+            return;
+        }
+
+        string linked = "Linked " + NameOf(parentId) + " and " + NameOf(targetId) + ".";
+        parentId = targetId;
+        Commit(linked);
+        lastLink = links[count];
+    }
+
     public void Undo()
     {
+        if (lastLink != null)
+        {
+            links.Remove(lastLink);
+            parentId = lastLink.a;
+            Commit(null);
+            return;
+        }
+
         if (points.Count == 0)
         {
             Note = NeedPoint;
@@ -211,6 +273,7 @@ public class SurveySession : MonoBehaviour
             map.SetGraph(pointArray, linkArray);
 
         GraphFile.Save(pointArray, linkArray);
+        lastLink = null;
         Note = note;
         RefreshSummary();
     }
@@ -223,9 +286,13 @@ public class SurveySession : MonoBehaviour
             return;
         }
 
-        GraphPoint parent = Find(parentId);
-        string parentName = parent != null && !string.IsNullOrEmpty(parent.name) ? parent.name : parentId;
-        Summary = points.Count + " points. Next joins " + parentName;
+        Summary = points.Count + (points.Count == 1 ? " point" : " points") + " so far. The next joins " + NameOf(parentId) + ".";
+    }
+
+    string NameOf(string id)
+    {
+        GraphPoint point = Find(id);
+        return point != null && !string.IsNullOrEmpty(point.name) ? point.name : id;
     }
 
     GraphPoint Find(string id)

@@ -64,6 +64,27 @@ public class GraphAligner : MonoBehaviour
         return true;
     }
 
+    // Direction the camera faces in graph space, flattened onto the graph floor.
+    public bool TryGetViewerHeading(out Vector3 heading)
+    {
+        heading = default;
+        if (!IsAligned || graphSpace == null || viewCamera == null)
+            return false;
+
+        // Looking almost straight down leaves no usable forward direction, so the top of the phone is used instead.
+        Vector3 forward = viewCamera.forward;
+        if (Mathf.Abs(forward.y) > 0.95f)
+            forward = forward.y < 0f ? viewCamera.up : -viewCamera.up;
+
+        heading = graphSpace.InverseTransformDirection(forward);
+        heading.y = 0f;
+        if (heading.sqrMagnitude < 0.0001f)
+            return false;
+
+        heading.Normalize();
+        return true;
+    }
+
     public void ResetAlignment()
     {
         IsAligned = false;

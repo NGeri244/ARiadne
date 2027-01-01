@@ -23,14 +23,18 @@ public class QrPanel : MonoBehaviour
         if (session == null)
             return;
 
-        if (!codec.Write(session.QrText, ref texture))
+        bool written = codec.Write(session.QrText, ref texture);
+        if (codeImage != null)
+        {
+            codeImage.texture = written ? texture : null;
+            codeImage.enabled = written;
+        }
+
+        if (!written)
         {
             session.SetNote(SurveySession.TooBig);
             return;
         }
-
-        if (codeImage != null)
-            codeImage.texture = texture;
 
         if (sheet != null)
             sheet.SetActive(true);
@@ -105,7 +109,7 @@ public class QrPanel : MonoBehaviour
             }
 
             session.Replace(points, links);
-            Close();
+            ShowCode();
         }
         finally
         {

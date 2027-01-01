@@ -5,8 +5,9 @@ using UnityEngine;
 public class PathVisualizer : MonoBehaviour
 {
     public const int Capacity = 32;
-    const int StepsPerSegment = 4;
-    const int SmoothCapacity = (Capacity - 1) * StepsPerSegment + 1;
+    const int CornerSteps = 6;
+    const int SmoothCapacity = Capacity * (CornerSteps + 1);
+    const float CornerRadius = 0.5f;
     const float FloorLiftMeters = 0.015f;
     const float RepeatMeters = 0.45f;
 
@@ -34,7 +35,16 @@ public class PathVisualizer : MonoBehaviour
 
         positions = new NativeArray<Vector3>(Capacity, Allocator.Persistent, NativeArrayOptions.ClearMemory);
         smooth = new NativeArray<Vector3>(SmoothCapacity, Allocator.Persistent, NativeArrayOptions.ClearMemory);
+        SetRepeat(line);
+        SetRepeat(halo);
         Hide();
+    }
+
+    // The renderers tile per meter, so the scale is the number of stripes in one meter.
+    static void SetRepeat(LineRenderer renderer)
+    {
+        if (renderer != null)
+            renderer.textureScale = new Vector2(1f / RepeatMeters, 1f);
     }
 
     void OnDestroy()
@@ -58,25 +68,17 @@ public class PathVisualizer : MonoBehaviour
         if (count > positions.Length)
             count = positions.Length;
 
-        float length = 0f;
         for (int i = 0; i < count; i++)
         {
             Vector3 world = graphSpace.TransformPoint(localPoints[i]);
             world.y += FloorLiftMeters;
             positions[i] = world;
-            if (i > 0)
-                length += Vector3.Distance(positions[i - 1], world);
         }
 
         int smoothCount = WriteSmooth(count);
         var span = smooth.GetSubArray(0, smoothCount);
         ApplyLine(line, span);
         ApplyLine(halo, span);
-
-        Vector2 scale = new Vector2(Mathf.Max(1f, length / RepeatMeters), 1f);
-        line.textureScale = scale;
-        if (halo != null)
-            halo.textureScale = scale;
     }
 
     public void Hide()
@@ -85,30 +87,29 @@ public class PathVisualizer : MonoBehaviour
         HideLine(halo);
     }
 
+    // Keeps the straight parts straight and rounds only the corners, so the line never swings out of the corridor.
     int WriteSmooth(int count)
     {
         int written = 0;
-        int segments = count - 1;
-        for (int segment = 0; segment < segments; segment++)
+        smooth[written++] = positions[0];
+
+        for (int i = 1; i < count - 1; i++)
         {
-            Vector3 p0 = positions[segment == 0 ? 0 : segment - 1];
-            Vector3 p1 = positions[segment];
-            Vector3 p2 = positions[segment + 1];
-            Vector3 p3 = positions[segment + 2 < count ? segment + 2 : count - 1];
+            Vector3 corner = positions[i];
+            Vector3 before = positions[i - 1] - corner;
+            Vector3 after = positions[i + 1] - corner;
+            float cut = Mathf.Min(CornerRadius, Mathf.Min(before.magnitude, after.magnitude) * 0.5f);
+            Vector3 enter = corner + before.normalized * cut;
+            Vector3 leave = corner + after.normalized * cut;
 
-            for (int step = 0; step < StepsPerSegment; step++)
+            for (int step = 0; step <= CornerSteps; step++)
             {
-                if (written >= smooth.Length - 1)
-                    break;
-
-                float t = step / (float)StepsPerSegment;
-                smooth[written] = Catmull(p0, p1, p2, p3, t);
-                written++;
+                float t = step / (float)CornerSteps;
+                smooth[written++] = Vector3.Lerp(Vector3.Lerp(enter, corner, t), Vector3.Lerp(corner, leave, t), t);
             }
         }
 
-        smooth[written] = positions[count - 1];
-        written++;
+        smooth[written++] = positions[count - 1];
         return written;
     }
 
@@ -129,16 +130,5 @@ public class PathVisualizer : MonoBehaviour
 
         renderer.positionCount = 0;
         renderer.enabled = false;
-    }
-
-    static Vector3 Catmull(Vector3 p0, Vector3 p1, Vector3 p2, Vector3 p3, float t)
-    {
-        float t2 = t * t;
-        float t3 = t2 * t;
-        return 0.5f * (
-            (2f * p1) +
-            (-p0 + p2) * t +
-            (2f * p0 - 5f * p1 + 4f * p2 - p3) * t2 +
-            (-p0 + 3f * p1 - 3f * p2 + p3) * t3);
     }
 }
