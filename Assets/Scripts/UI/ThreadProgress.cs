@@ -7,7 +7,8 @@ public class ThreadProgress : MaskableGraphic
 {
     const int Steps = 72;
     const int DiscSides = 28;
-    const float MinChange = 0.004f;
+    const float Speed = 5f;
+    const float MinChange = 0.001f;
 
     [SerializeField] Color walkedColor = new Color(0.8f, 0.71f, 0.77f);
     [SerializeField] Color outlineColor = new Color(0.29f, 0.13f, 0.27f);
@@ -18,14 +19,27 @@ public class ThreadProgress : MaskableGraphic
     [SerializeField] float dotRadius = 10f;
 
     float progress;
+    float target;
 
-    public void SetProgress(float value)
+    // The thread glides to the new value, unless it should jump there at once.
+    public void SetProgress(float value, bool instant)
     {
-        value = Mathf.Clamp01(value);
-        if (Mathf.Abs(value - progress) < MinChange)
+        target = Mathf.Clamp01(value);
+        if (!instant)
             return;
 
-        progress = value;
+        progress = target;
+        SetVerticesDirty();
+    }
+
+    void Update()
+    {
+        if (progress == target)
+            return;
+
+        progress = Mathf.Lerp(progress, target, 1f - Mathf.Exp(-Speed * Time.unscaledDeltaTime));
+        if (Mathf.Abs(target - progress) < MinChange)
+            progress = target;
         SetVerticesDirty();
     }
 

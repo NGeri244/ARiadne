@@ -16,6 +16,8 @@ public class HudScreens : MonoBehaviour
         Arrived,
         Lost,
         Menu,
+        Guide,
+        Wall,
         Record,
         Share
     }
@@ -30,7 +32,8 @@ public class HudScreens : MonoBehaviour
     [SerializeField] NavigationController navigation;
     [SerializeField] PathVisualizer visualizer;
     [SerializeField] ChevronPool chevrons;
-    [SerializeField] QrPanel qr;
+    [SerializeField] SurveySession session;
+    [SerializeField] CodeScanner scanner;
 
     [Header("Panels")]
     [SerializeField] HudPanel dimmer;
@@ -43,13 +46,15 @@ public class HudScreens : MonoBehaviour
     [SerializeField] HudPanel arrivedSheet;
     [SerializeField] HudPanel lostSheet;
     [SerializeField] HudPanel menuSheet;
+    [SerializeField] HudPanel guideSheet;
+    [SerializeField] HudPanel wallSheet;
     [SerializeField] HudPanel recordBar;
     [SerializeField] HudPanel recordSheet;
     [SerializeField] HudPanel shareSheet;
 
     [Header("Buttons")]
     [SerializeField] Button menuButton;
-    [SerializeField] Button placeButton;
+    [SerializeField] Button manualButton;
     [SerializeField] Button stopButton;
     [SerializeField] Button pathButton;
     [SerializeField] Button replaceButton;
@@ -61,12 +66,19 @@ public class HudScreens : MonoBehaviour
     [SerializeField] Button menuRecordButton;
     [SerializeField] Button menuShareButton;
     [SerializeField] Button menuCloseButton;
+    [SerializeField] Button wallStartButton;
+    [SerializeField] Button wallAddButton;
+    [SerializeField] Button wallGuideButton;
+    [SerializeField] Button wallCancelButton;
     [SerializeField] Button recordDoneButton;
-    [SerializeField] Button shareScanButton;
     [SerializeField] Button shareCloseButton;
 
     [Header("Content")]
+    [SerializeField] StartSheet start;
+    [SerializeField] GuideSheet guide;
+    [SerializeField] WallSheet wall;
     [SerializeField] TMP_Text pillLabel;
+    [SerializeField] TMP_Text scanReport;
     [SerializeField] TMP_Text arrivedRoom;
     [SerializeField] Image pathIcon;
     [SerializeField] Sprite pathShownIcon;
@@ -74,12 +86,13 @@ public class HudScreens : MonoBehaviour
 
     Page overlay;
     Page page;
+    bool recording;
     bool pathVisible = true;
 
     void Awake()
     {
         menuButton.onClick.AddListener(() => overlay = Page.Menu);
-        placeButton.onClick.AddListener(aligner.AlignInFrontOfCamera);
+        manualButton.onClick.AddListener(() => OpenWall(false));
         stopButton.onClick.AddListener(LeaveRoute);
         pathButton.onClick.AddListener(() => SetPathVisible(!pathVisible));
         replaceButton.onClick.AddListener(PlaceAgain);
@@ -91,9 +104,26 @@ public class HudScreens : MonoBehaviour
         menuRecordButton.onClick.AddListener(OpenRecord);
         menuShareButton.onClick.AddListener(() => overlay = Page.Share);
         menuCloseButton.onClick.AddListener(CloseOverlay);
-        recordDoneButton.onClick.AddListener(CloseOverlay);
-        shareScanButton.onClick.AddListener(qr.Scan);
+        wallStartButton.onClick.AddListener(StartAtWall);
+        wallAddButton.onClick.AddListener(AddToMap);
+        wallGuideButton.onClick.AddListener(() => overlay = Page.Guide);
+        wallCancelButton.onClick.AddListener(CloseOverlay);
+        recordDoneButton.onClick.AddListener(FinishRecording);
         shareCloseButton.onClick.AddListener(CloseOverlay);
+    }
+
+    void OnEnable()
+    {
+        scanner.Scanned += HandleScanned;
+        scanner.Located += HandleLocated;
+        guide.Finished += HandleGuideFinished;
+    }
+
+    void OnDisable()
+    {
+        scanner.Scanned -= HandleScanned;
+        scanner.Located -= HandleLocated;
+        guide.Finished -= HandleGuideFinished;
     }
 
     void Start()
@@ -102,6 +132,7 @@ public class HudScreens : MonoBehaviour
         if (EventSystem.current != null)
             EventSystem.current.pixelDragThreshold = Mathf.Max(10, Mathf.RoundToInt(Screen.dpi * 0.06f));
 
+        ShowReport(string.Empty);
         Apply(CurrentPage(), true);
     }
 
@@ -123,7 +154,7 @@ public class HudScreens : MonoBehaviour
 
     Page CurrentPage()
     {
-        if (overlay == Page.Menu || overlay == Page.Share)
+        if (overlay != Page.None && overlay != Page.Record)
             return overlay;
 
         switch (navigation.State)
@@ -153,9 +184,19 @@ public class HudScreens : MonoBehaviour
         page = next;
         if (page == Page.Arrived)
             FillArrived();
+        if (page == Page.Start)
+        {
+            manualButton.gameObject.SetActive(map.AllNodes.Count > 0);
+            scanner.Begin();
+        }
+        else
+        {
+            scanner.Stop();
+        }
+
         SetPill();
 
-        dimmer.SetShown(page == Page.Lost || page == Page.Menu, instant);
+        dimmer.SetShown(page == Page.Lost || page == Page.Menu || page == Page.Guide, instant);
         topBar.SetShown(page == Page.Start || page == Page.Rooms || page == Page.Lost, instant);
         startSheet.SetShown(page == Page.Start, instant);
         roomsSheet.SetShown(page == Page.Rooms, instant);
@@ -165,6 +206,8 @@ public class HudScreens : MonoBehaviour
         arrivedSheet.SetShown(page == Page.Arrived, instant);
         lostSheet.SetShown(page == Page.Lost, instant);
         menuSheet.SetShown(page == Page.Menu, instant);
+        guideSheet.SetShown(page == Page.Guide, instant);
+        wallSheet.SetShown(page == Page.Wall, instant);
         recordBar.SetShown(page == Page.Record, instant);
         recordSheet.SetShown(page == Page.Record, instant);
         shareSheet.SetShown(page == Page.Share, instant);
@@ -178,6 +221,72 @@ public class HudScreens : MonoBehaviour
 
         if (!ReferenceEquals(pillLabel.text, next))
             pillLabel.text = next;
+    }
+
+    // A code on a screen brings the map. The place still has to come from the printed code.
+    void HandleScanned(MapScan scan)
+    {
+        session.Load(scan);
+        start.SetMapLoaded(true);
+        manualButton.gameObject.SetActive(map.AllNodes.Count > 0);
+        scanner.Begin();
+    }
+
+    void HandleLocated(MapScan scan, CodePoseResult place)
+    {
+        session.Load(scan);
+        start.SetMapLoaded(false);
+        aligner.AlignToCode(place);
+
+        if (Debug.isDebugBuild)
+            ShowReport(scanner.Report);
+    }
+
+    // Only development builds show the measured values.
+    void ShowReport(string text)
+    {
+        scanReport.text = text;
+        scanReport.transform.parent.gameObject.SetActive(text.Length > 0);
+    }
+
+    void OpenRecord()
+    {
+        navigation.SetDestination(string.Empty);
+        if (GuideSheet.Seen)
+            OpenWall(true);
+        else
+            overlay = Page.Guide;
+    }
+
+    void HandleGuideFinished()
+    {
+        OpenWall(true);
+    }
+
+    void OpenWall(bool forRecording)
+    {
+        recording = forRecording;
+        wall.Prepare(forRecording, session.HasMap);
+        overlay = Page.Wall;
+    }
+
+    void StartAtWall()
+    {
+        aligner.ResetAlignment();
+        if (recording)
+            session.BeginNew();
+        aligner.AlignAtWall();
+        overlay = recording ? Page.Record : Page.None;
+    }
+
+    void AddToMap()
+    {
+        overlay = Page.Record;
+    }
+
+    void FinishRecording()
+    {
+        overlay = session.PointCount > 0 ? Page.Share : Page.None;
     }
 
     void FillArrived()
@@ -203,12 +312,6 @@ public class HudScreens : MonoBehaviour
     {
         overlay = Page.None;
         aligner.ResetAlignment();
-    }
-
-    void OpenRecord()
-    {
-        navigation.SetDestination(string.Empty);
-        overlay = Page.Record;
     }
 
     void CloseOverlay()

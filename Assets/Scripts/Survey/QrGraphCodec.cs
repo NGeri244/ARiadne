@@ -1,112 +1,105 @@
-using System;
+using System.Collections.Generic;
 using UnityEngine;
 using ZXing;
-using ZXing.Common;
-using ZXing.QrCode;
 using ZXing.QrCode.Internal;
 
-public class QrGraphCodec
+// The black and white squares of a QR code.
+public class QrModules
 {
-    const int Size = 512;
+    readonly bool[] dark;
 
-    readonly BarcodeReaderGeneric reader = new BarcodeReaderGeneric
+    public QrModules(int size)
     {
-        AutoRotate = true,
-        Options = new DecodingOptions
-        {
-            PossibleFormats = new System.Collections.Generic.List<BarcodeFormat> { BarcodeFormat.QR_CODE },
-            TryHarder = true
-        }
+        Size = size;
+        dark = new bool[size * size];
+    }
+
+    public int Size { get; }
+
+    // Row 0 is the top row.
+    public bool this[int column, int row]
+    {
+        get => dark[row * Size + column];
+        set => dark[row * Size + column] = value;
+    }
+}
+
+// Turns map data into a QR code. QrReader does the opposite.
+public static class QrGraphCodec
+{
+    // Larger codes get hard to read from a normal reading distance.
+    public const int MaxModules = 145;
+
+    const int QuietModules = 4;
+    const int PixelsPerModule = 6;
+
+    const string Latin = "ISO-8859-1";
+
+    static readonly Dictionary<EncodeHintType, object> WriteHints = new Dictionary<EncodeHintType, object>
+    {
+        { EncodeHintType.CHARACTER_SET, Latin },
+        { EncodeHintType.DISABLE_ECI, true }
     };
 
-    readonly BarcodeWriterPixelData writer = new BarcodeWriterPixelData
+    // Uses the stronger error correction while the code stays small, and the lighter one for big maps.
+    public static QrModules Create(byte[] data)
     {
-        Format = BarcodeFormat.QR_CODE,
-        Options = new QrCodeEncodingOptions
+        return Create(data, ErrorCorrectionLevel.M) ?? Create(data, ErrorCorrectionLevel.L);
+    }
+
+    static QrModules Create(byte[] data, ErrorCorrectionLevel level)
+    {
+        // Latin-1 maps every byte to one character, so binary data passes through unchanged.
+        var text = new System.Text.StringBuilder(data.Length);
+        for (int i = 0; i < data.Length; i++)
+            text.Append((char)data[i]);
+
+        ByteMatrix matrix;
+        try
         {
-            Width = Size,
-            Height = Size,
-            Margin = 2,
-            ErrorCorrection = ErrorCorrectionLevel.M,
-            CharacterSet = "UTF-8"
+            matrix = Encoder.encode(text.ToString(), level, WriteHints).Matrix;
         }
-    };
-
-    byte[] luminance = Array.Empty<byte>();
-
-    public bool Write(string payload, ref Texture2D texture)
-    {
-        if (string.IsNullOrEmpty(payload) || payload.Length > GraphFile.MaxQrCharacters)
-            return false;
-
-        ZXing.Rendering.PixelData data = writer.Write(payload);
-        int width = data.Width;
-        int height = data.Height;
-        if (texture == null || texture.width != width || texture.height != height)
+        catch (WriterException)
         {
-            if (texture != null)
-                UnityEngine.Object.Destroy(texture);
-
-            texture = new Texture2D(width, height, TextureFormat.RGBA32, false);
+            return null;
         }
 
-        texture.LoadRawTextureData(FlipVertical(data.Pixels, width, height));
+        if (matrix.Width > MaxModules)
+            return null;
+
+        var modules = new QrModules(matrix.Width);
+        for (int row = 0; row < matrix.Height; row++)
+        {
+            for (int column = 0; column < matrix.Width; column++)
+                modules[column, row] = matrix[column, row] == 1;
+        }
+
+        return modules;
+    }
+
+    public static Texture2D ToTexture(QrModules modules)
+    {
+        int side = (modules.Size + QuietModules * 2) * PixelsPerModule;
+        var pixels = new Color32[side * side];
+        var white = new Color32(255, 255, 255, 255);
+        var black = new Color32(0, 0, 0, 255);
+
+        for (int y = 0; y < side; y++)
+        {
+            // Unity stores the bottom row first.
+            int row = modules.Size - 1 - (y / PixelsPerModule - QuietModules);
+            for (int x = 0; x < side; x++)
+            {
+                int column = x / PixelsPerModule - QuietModules;
+                bool inside = row >= 0 && row < modules.Size && column >= 0 && column < modules.Size;
+                pixels[y * side + x] = inside && modules[column, row] ? black : white;
+            }
+        }
+
+        var texture = new Texture2D(side, side, TextureFormat.RGBA32, false);
+        texture.filterMode = FilterMode.Bilinear;
+        texture.SetPixels32(pixels);
         texture.Apply(false, false);
-        return true;
-    }
-
-    public bool TryRead(Color32[] pixels, int width, int height, out string text)
-    {
-        text = null;
-        if (pixels == null || width < 1 || height < 1 || pixels.Length < width * height)
-            return false;
-
-        return TryDecode(pixels, width, height, out text) || TryDecodeFlipped(pixels, width, height, out text);
-    }
-
-    bool TryDecode(Color32[] pixels, int width, int height, out string text)
-    {
-        int count = width * height;
-        int bytes = count * 4;
-        if (luminance.Length < bytes)
-            luminance = new byte[bytes];
-
-        for (int i = 0; i < count; i++)
-        {
-            int o = i * 4;
-            Color32 pixel = pixels[i];
-            luminance[o] = pixel.r;
-            luminance[o + 1] = pixel.g;
-            luminance[o + 2] = pixel.b;
-            luminance[o + 3] = pixel.a;
-        }
-
-        Result result = reader.Decode(new RGBLuminanceSource(luminance, width, height, RGBLuminanceSource.BitmapFormat.RGBA32));
-        text = result != null ? result.Text : null;
-        return !string.IsNullOrEmpty(text);
-    }
-
-    bool TryDecodeFlipped(Color32[] pixels, int width, int height, out string text)
-    {
-        int count = width * height;
-        var flipped = new Color32[count];
-        for (int y = 0; y < height; y++)
-        {
-            int from = y * width;
-            int to = (height - 1 - y) * width;
-            Array.Copy(pixels, from, flipped, to, width);
-        }
-
-        return TryDecode(flipped, width, height, out text);
-    }
-
-    // Unity stores the first texture row at the bottom. ZXing writes the first row at the top.
-    static byte[] FlipVertical(byte[] pixels, int width, int height)
-    {
-        int stride = width * 4;
-        var flipped = new byte[pixels.Length];
-        for (int y = 0; y < height; y++)
-            Buffer.BlockCopy(pixels, y * stride, flipped, (height - 1 - y) * stride, stride);
-        return flipped;
+        return texture;
     }
 }

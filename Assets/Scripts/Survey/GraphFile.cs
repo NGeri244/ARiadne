@@ -27,87 +27,54 @@ public class GraphDocument
 {
     public GraphPoint[] points;
     public GraphLink[] links;
+
+    // True while the direction of the starting wall is only known by eye.
+    public bool rough;
 }
 
-public static class GraphFile
+// A map that was read from a QR code.
+public class MapScan
 {
     const string JsonPrefix = "ARIADNE1\n";
-    const string CompactPrefix = "ARIADNE2\n";
+    const string TextPrefix = "ARIADNE2\n";
     const int PointFields = 5;
     const int LinkFields = 2;
 
-    public const int MaxQrCharacters = 1500;
+    public GraphPoint[] points;
+    public GraphLink[] links;
 
-    public static string ToJson(GraphPoint[] points, GraphLink[] links)
+    // Width of the printed code. Zero for a code on a screen, which says nothing about the place.
+    public float printedMeters;
+
+    // Also reads the text codes made by earlier versions.
+    public static bool TryRead(byte[] data, out MapScan scan)
     {
-        var document = new GraphDocument
+        scan = new MapScan();
+        if (MapCode.TryDecode(data, out scan.points, out scan.links, out int millimeters))
         {
-            points = points ?? Array.Empty<GraphPoint>(),
-            links = links ?? Array.Empty<GraphLink>()
-        };
-        return JsonUtility.ToJson(document);
-    }
-
-    public static bool TryParse(string json, out GraphPoint[] points, out GraphLink[] links)
-    {
-        points = null;
-        links = null;
-        if (string.IsNullOrEmpty(json))
-            return false;
-
-        GraphDocument document = JsonUtility.FromJson<GraphDocument>(json);
-        if (document == null || document.points == null)
-            return false;
-
-        points = document.points;
-        links = document.links ?? Array.Empty<GraphLink>();
-        return true;
-    }
-
-    // QR text has one tab separated line per record, with positions in centimeters:
-    // "id x z destination name" for a point and "a b" for a link.
-    public static string ToQrText(GraphPoint[] points, GraphLink[] links)
-    {
-        var text = new StringBuilder(CompactPrefix);
-        if (points != null)
-        {
-            for (int i = 0; i < points.Length; i++)
-            {
-                GraphPoint point = points[i];
-                text.Append(point.id).Append('\t')
-                    .Append(ToCentimeters(point.x)).Append('\t')
-                    .Append(ToCentimeters(point.z)).Append('\t')
-                    .Append(point.destination != 0 ? '1' : '0').Append('\t')
-                    .Append(SingleLine(point.name)).Append('\n');
-            }
+            scan.printedMeters = millimeters / 1000f;
+            return true;
         }
 
-        if (links != null)
-        {
-            for (int i = 0; i < links.Length; i++)
-                text.Append(links[i].a).Append('\t').Append(links[i].b).Append('\n');
-        }
-
-        return text.ToString();
-    }
-
-    // Also reads the JSON codes made by earlier versions.
-    public static bool TryParseQrText(string text, out GraphPoint[] points, out GraphLink[] links)
-    {
-        points = null;
-        links = null;
-        if (string.IsNullOrEmpty(text))
-            return false;
-
+        string text = Encoding.UTF8.GetString(data);
         if (text.StartsWith(JsonPrefix, StringComparison.Ordinal))
-            return TryParse(text.Substring(JsonPrefix.Length), out points, out links);
+        {
+            if (!GraphFile.TryParse(text.Substring(JsonPrefix.Length), out GraphDocument document))
+                return false;
 
-        if (!text.StartsWith(CompactPrefix, StringComparison.Ordinal))
-            return false;
+            scan.points = document.points;
+            scan.links = document.links;
+            return true;
+        }
 
+        return text.StartsWith(TextPrefix, StringComparison.Ordinal) && scan.ReadLines(text.Substring(TextPrefix.Length));
+    }
+
+    bool ReadLines(string text)
+    {
         var pointList = new List<GraphPoint>();
         var linkList = new List<GraphLink>();
-        string[] lines = text.Substring(CompactPrefix.Length).Split('\n');
+        string[] lines = text.Split('\n');
         for (int i = 0; i < lines.Length; i++)
         {
             if (lines[i].Length == 0)
@@ -140,36 +107,42 @@ public static class GraphFile
         return true;
     }
 
-    public static void Save(GraphPoint[] points, GraphLink[] links)
-    {
-        File.WriteAllText(Path, ToJson(points, links));
-    }
-
-    public static bool TryLoad(out GraphPoint[] points, out GraphLink[] links)
-    {
-        points = null;
-        links = null;
-        if (!File.Exists(Path))
-            return false;
-
-        return TryParse(File.ReadAllText(Path), out points, out links);
-    }
-
-    static string ToCentimeters(float meters)
-    {
-        return Mathf.RoundToInt(meters * 100f).ToString(CultureInfo.InvariantCulture);
-    }
-
     static bool TryReadCentimeters(string field, out float meters)
     {
         bool valid = int.TryParse(field, NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out int centimeters);
         meters = centimeters / 100f;
         return valid;
     }
+}
 
-    static string SingleLine(string name)
+public static class GraphFile
+{
+    public static bool Exists => File.Exists(Path);
+
+    public static void Save(GraphPoint[] points, GraphLink[] links, bool rough)
     {
-        return (name ?? string.Empty).Replace('\t', ' ').Replace('\r', ' ').Replace('\n', ' ');
+        var document = new GraphDocument { points = points, links = links, rough = rough };
+        File.WriteAllText(Path, JsonUtility.ToJson(document));
+    }
+
+    public static bool TryLoad(out GraphDocument document)
+    {
+        document = null;
+        return Exists && TryParse(File.ReadAllText(Path), out document);
+    }
+
+    public static bool TryParse(string json, out GraphDocument document)
+    {
+        document = null;
+        if (string.IsNullOrEmpty(json))
+            return false;
+
+        document = JsonUtility.FromJson<GraphDocument>(json);
+        if (document == null || document.points == null)
+            return false;
+
+        document.links = document.links ?? Array.Empty<GraphLink>();
+        return true;
     }
 
     static string Path => System.IO.Path.Combine(Application.persistentDataPath, "graph.json");

@@ -4,14 +4,11 @@ using UnityEngine;
 public class SurveySession : MonoBehaviour
 {
     public const string NeedPlacement = "Set your position before adding a point";
-    public const string ScanFailed = "No ARiadne code found. Move closer and try again.";
-    public const string TooBig = "This map is too large for one QR code.";
 
     const float MinSeparation = 0.4f;
     const float LinkReach = 1.5f;
     const string TooClose = "Move at least 0.4 m from the previous point.";
     const string NeedPoint = "Add a point first.";
-    const string ScanOk = "Map loaded.";
     const string NoPoints = "No points yet. Add the first one where you stand.";
     const string NeedLinkTarget = "Stand on another point to link it.";
     const string AlreadyLinked = "These points are already linked.";
@@ -25,12 +22,36 @@ public class SurveySession : MonoBehaviour
     string parentId;
     GraphLink lastLink;
     int nextNumber = 1;
+    bool rough;
 
     public string Note { get; private set; }
 
     public string Summary { get; private set; } = NoPoints;
 
-    public string QrText => GraphFile.ToQrText(points.ToArray(), links.ToArray());
+    public bool HasMap => GraphFile.Exists && points.Count > 0;
+
+    public int PointCount => points.Count;
+
+    public int RoomCount
+    {
+        get
+        {
+            int count = 0;
+            for (int i = 0; i < points.Count; i++)
+            {
+                if (points[i].destination != 0)
+                    count++;
+            }
+
+            return count;
+        }
+    }
+
+    // Returns null when the map does not fit into one code.
+    public QrModules CreateCode(int printedMillimeters)
+    {
+        return QrGraphCodec.Create(MapCode.Encode(points.ToArray(), links.ToArray(), printedMillimeters));
+    }
 
     public void SetNote(string note)
     {
@@ -40,6 +61,41 @@ public class SurveySession : MonoBehaviour
     void Start()
     {
         AdoptMap();
+        rough = GraphFile.TryLoad(out GraphDocument document) && document.rough;
+    }
+
+    // Starts an empty map. The old file stays until the first point is added.
+    public void BeginNew()
+    {
+        points.Clear();
+        links.Clear();
+        parentId = null;
+        lastLink = null;
+        nextNumber = 1;
+        rough = true;
+        Note = null;
+        RefreshSummary();
+        if (map != null)
+            map.SetGraph(null, null);
+    }
+
+    // Lines the map up with the building if the starting wall was only aimed at by eye.
+    // Returns false when the corridors do not show a clear direction.
+    public bool Straighten()
+    {
+        if (!rough)
+            return true;
+
+        if (!MapStraightener.TryFindTurn(points, links, out float degrees))
+            return false;
+
+        MapStraightener.Turn(points, degrees);
+        if (aligner != null)
+            aligner.CompensateTurn(degrees);
+
+        // Later points are added to the corrected map. They may refine the direction again.
+        Commit(null);
+        return true;
     }
 
     public void AddPoint(string requestedName, bool destination)
@@ -196,8 +252,33 @@ public class SurveySession : MonoBehaviour
         Commit(null);
     }
 
-    public void Replace(GraphPoint[] loadedPoints, GraphLink[] loadedLinks)
+    // Keeps the chosen room when the scanned map is the one that is already loaded.
+    public void Load(MapScan scan)
     {
+        if (!IsLoaded(scan))
+            Replace(scan.points, scan.links);
+    }
+
+    bool IsLoaded(MapScan scan)
+    {
+        if (scan.points.Length != points.Count || scan.links.Length != links.Count)
+            return false;
+
+        const float Tolerance = 0.03f;
+        for (int i = 0; i < points.Count; i++)
+        {
+            if (scan.points[i].name != points[i].name || scan.points[i].destination != points[i].destination
+                || Mathf.Abs(scan.points[i].x - points[i].x) > Tolerance
+                || Mathf.Abs(scan.points[i].z - points[i].z) > Tolerance)
+                return false;
+        }
+
+        return true;
+    }
+
+    void Replace(GraphPoint[] loadedPoints, GraphLink[] loadedLinks)
+    {
+        rough = false;
         points.Clear();
         links.Clear();
         if (loadedPoints != null)
@@ -215,7 +296,7 @@ public class SurveySession : MonoBehaviour
 
         nextNumber = max + 1;
         parentId = points.Count > 0 ? points[points.Count - 1].id : null;
-        Commit(ScanOk);
+        Commit(null);
     }
 
     void AdoptMap()
@@ -272,7 +353,7 @@ public class SurveySession : MonoBehaviour
         if (map != null)
             map.SetGraph(pointArray, linkArray);
 
-        GraphFile.Save(pointArray, linkArray);
+        GraphFile.Save(pointArray, linkArray, rough);
         lastLink = null;
         Note = note;
         RefreshSummary();

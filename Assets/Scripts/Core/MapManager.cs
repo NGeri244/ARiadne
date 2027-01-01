@@ -18,10 +18,8 @@ public class MapManager : MonoBehaviour
 
     void Awake()
     {
-        if (GraphFile.TryLoad(out GraphPoint[] points, out GraphLink[] links))
-            SetGraph(points, links);
-        else
-            CreateTestNetwork();
+        if (GraphFile.TryLoad(out GraphDocument document))
+            SetGraph(document.points, document.links);
     }
 
     public void SetGraph(GraphPoint[] points, GraphLink[] links)
@@ -66,20 +64,6 @@ public class MapManager : MonoBehaviour
         }
 
         GraphChanged?.Invoke();
-    }
-
-    void CreateTestNetwork()
-    {
-        var entrance = new NavigationNode("n1", "Entrance", new Vector3(0f, 0f, 0f), true);
-        var hallway = new NavigationNode("n2", "Hallway", new Vector3(0f, 0f, 6.5f), false);
-        var room204 = new NavigationNode("n3", "Room 204", new Vector3(3.2f, 0f, 9.8f), true);
-
-        AddEdge(entrance, hallway);
-        AddEdge(hallway, room204);
-
-        AddNode(entrance);
-        AddNode(hallway);
-        AddNode(room204);
     }
 
     void AddNode(NavigationNode node)

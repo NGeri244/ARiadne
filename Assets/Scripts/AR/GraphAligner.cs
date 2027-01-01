@@ -3,7 +3,7 @@ using UnityEngine;
 
 public class GraphAligner : MonoBehaviour
 {
-    const float PlaceAheadMeters = 1.2f;
+    const float WallDistanceMeters = 0.6f;
     const float EyeHeightMeters = 1.4f;
 
     [SerializeField] Transform graphSpace;
@@ -17,14 +17,10 @@ public class GraphAligner : MonoBehaviour
 
     Transform placement;
 
-    public void AlignInFrontOfCamera()
+    // The graph starts at the starting wall and its z axis points away from that wall, into the building.
+    // Here the wall is only known by eye: the user stands one step in front of it and looks at it.
+    public void AlignAtWall()
     {
-        if (IsAligned || graphSpace == null)
-            return;
-
-        if (viewCamera == null && Camera.main != null)
-            viewCamera = Camera.main.transform;
-
         if (viewCamera == null)
             return;
 
@@ -35,11 +31,31 @@ public class GraphAligner : MonoBehaviour
         else
             forward.Normalize();
 
-        Vector3 position = viewCamera.position + forward * PlaceAheadMeters;
-        position.y -= EyeHeightMeters;
+        Place(viewCamera.position + forward * WallDistanceMeters, -forward);
+    }
 
+    // The printed code hangs at the start of the graph, so its measured place gives the place of the whole graph.
+    public void AlignToCode(CodePoseResult code)
+    {
+        if (viewCamera != null)
+            Place(code.center, code.normal);
+    }
+
+    // Turns the graph back by the angle its points were turned, so the path stays where it was in the room.
+    public void CompensateTurn(float degrees)
+    {
+        if (graphSpace != null)
+            graphSpace.localRotation *= Quaternion.AngleAxis(-degrees, Vector3.up);
+    }
+
+    void Place(Vector3 position, Vector3 direction)
+    {
+        if (IsAligned || graphSpace == null)
+            return;
+
+        position.y = viewCamera.position.y - EyeHeightMeters;
         var holder = new GameObject("GraphPlacement");
-        holder.transform.SetPositionAndRotation(position, Quaternion.LookRotation(forward, Vector3.up));
+        holder.transform.SetPositionAndRotation(position, Quaternion.LookRotation(direction, Vector3.up));
         placement = holder.transform;
 
         graphSpace.SetParent(placement, false);

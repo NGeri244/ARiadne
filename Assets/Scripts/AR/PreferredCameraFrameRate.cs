@@ -6,6 +6,9 @@ using UnityEngine.XR.ARSubsystems;
 [RequireComponent(typeof(ARCameraManager))]
 public class PreferredCameraFrameRate : MonoBehaviour
 {
+    // Smaller images cannot show the squares of a large building code.
+    const int MinScanWidth = 1280;
+
     [SerializeField] int frameRate = 60;
 
     ARCameraManager cameraManager;
@@ -25,7 +28,7 @@ public class PreferredCameraFrameRate : MonoBehaviour
         cameraManager.frameReceived -= OnFirstFrame;
     }
 
-    // Picks the largest camera mode running at the target rate; the AR session then renders at that rate.
+    // Picks a camera mode that is sharp enough to scan codes, then the one closest to the target rate, then the largest.
     void OnFirstFrame(ARCameraFrameEventArgs args)
     {
         cameraManager.frameReceived -= OnFirstFrame;
@@ -35,15 +38,20 @@ public class PreferredCameraFrameRate : MonoBehaviour
         using (NativeArray<XRCameraConfiguration> configurations = cameraManager.GetConfigurations(Allocator.Temp))
         {
             int best = -1;
-            int bestPixels = 0;
+            int bestScore = -1;
             for (int i = 0; i < configurations.Length; i++)
             {
                 XRCameraConfiguration configuration = configurations[i];
-                int pixels = configuration.width * configuration.height;
-                if (configuration.framerate == frameRate && pixels > bestPixels)
+                int score = configuration.width / 100;
+                if (configuration.width >= MinScanWidth)
+                    score += 2000;
+                if (configuration.framerate == frameRate)
+                    score += 1000;
+
+                if (score > bestScore)
                 {
                     best = i;
-                    bestPixels = pixels;
+                    bestScore = score;
                 }
             }
 

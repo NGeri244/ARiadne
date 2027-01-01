@@ -5,6 +5,8 @@ using TMPro;
 // The sheet for recording a map while walking through the building.
 public class RecordSheet : MonoBehaviour
 {
+    const string FirstName = "Entrance";
+
     [SerializeField] SurveySession session;
     [SerializeField] TMP_Text note;
     [SerializeField] TMP_InputField nameField;
@@ -27,6 +29,7 @@ public class RecordSheet : MonoBehaviour
     void OnEnable()
     {
         session.SetNote(null);
+        nameField.text = session.PointCount == 0 ? FirstName : string.Empty;
     }
 
     void Update()

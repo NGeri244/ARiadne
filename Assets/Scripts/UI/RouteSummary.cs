@@ -39,12 +39,13 @@ public class RouteSummary : MonoBehaviour
         }
 
         string id = navigation.DestinationId;
-        if (id != shownRoom)
+        bool newRoute = id != shownRoom;
+        if (newRoute)
         {
             shownRoom = id;
             room.text = map.Nodes.TryGetValue(id, out NavigationNode node) ? "to " + node.name : string.Empty;
         }
 
-        thread.SetProgress(navigation.Progress);
+        thread.SetProgress(navigation.Progress, newRoute);
     }
 }
