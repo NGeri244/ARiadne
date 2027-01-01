@@ -51,7 +51,7 @@ public class DistanceLabel : MonoBehaviour
         if (whole < 0)
             Apply(string.Empty, false);
         else if (whole >= CacheSize)
-            Apply(meterLabels[CacheSize - 1], true);
+            Apply(whole + " m", true);
         else
             Apply(meterLabels[whole], true);
     }

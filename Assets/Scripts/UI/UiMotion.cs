@@ -9,7 +9,8 @@ public class MotionHook : MonoBehaviour
 
 public class UiMotion : MonoBehaviour
 {
-    public const int Capacity = 8;
+    // Every chevron can animate at once, with room left for the HUD.
+    public const int Capacity = ChevronPool.MaxSize + 8;
 
     public static UiMotion Current { get; private set; }
 
@@ -44,7 +45,6 @@ public class UiMotion : MonoBehaviour
             return;
 
         float delta = Time.unscaledDeltaTime;
-        int stillRunning = 0;
         for (int i = 0; i < Capacity; i++)
         {
             Slot slot = slots[i];
@@ -57,11 +57,15 @@ public class UiMotion : MonoBehaviour
             Apply(slot, eased);
             if (u >= 1f)
                 Finish(slot);
-            else
-                stillRunning++;
         }
 
-        running = stillRunning;
+        // Counted after the loop because a completion hook can start a new animation in a slot already visited.
+        running = 0;
+        for (int i = 0; i < Capacity; i++)
+        {
+            if (slots[i].active)
+                running++;
+        }
     }
 
     public void Play(RectTransform rect, Vector2 toPosition, CanvasGroup group, float toAlpha, GameObject deactivate, MotionHook hook, int token, float duration)

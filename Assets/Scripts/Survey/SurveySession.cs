@@ -26,7 +26,7 @@ public class SurveySession : MonoBehaviour
 
     public string Summary { get; private set; } = NoPoints;
 
-    public string DocumentJson => GraphFile.ToJson(points.ToArray(), links.ToArray());
+    public string QrText => GraphFile.ToQrText(points.ToArray(), links.ToArray());
 
     public void SetNote(string note)
     {
@@ -114,14 +114,23 @@ public class SurveySession : MonoBehaviour
 
         string removed = points[points.Count - 1].id;
         points.RemoveAt(points.Count - 1);
+
+        // The next point continues from the point the removed one was joined to, which may be a branch.
+        string joinedTo = null;
         for (int i = links.Count - 1; i >= 0; i--)
         {
             GraphLink link = links[i];
-            if (link.a == removed || link.b == removed)
-                links.RemoveAt(i);
+            if (link.a != removed && link.b != removed)
+                continue;
+
+            joinedTo = link.a == removed ? link.b : link.a;
+            links.RemoveAt(i);
         }
 
-        parentId = points.Count > 0 ? points[points.Count - 1].id : null;
+        if (Find(joinedTo) == null)
+            joinedTo = points.Count > 0 ? points[points.Count - 1].id : null;
+
+        parentId = joinedTo;
         Commit(null);
     }
 

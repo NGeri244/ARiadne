@@ -34,10 +34,9 @@ public class QrGraphCodec
 
     byte[] luminance = Array.Empty<byte>();
 
-    public bool Write(string documentJson, ref Texture2D texture)
+    public bool Write(string payload, ref Texture2D texture)
     {
-        string payload = GraphFile.Prefix + (documentJson ?? string.Empty);
-        if (payload.Length > GraphFile.MaxQrCharacters)
+        if (string.IsNullOrEmpty(payload) || payload.Length > GraphFile.MaxQrCharacters)
             return false;
 
         ZXing.Rendering.PixelData data = writer.Write(payload);
@@ -56,16 +55,13 @@ public class QrGraphCodec
         return true;
     }
 
-    public bool TryRead(Color32[] pixels, int width, int height, out string documentJson)
+    public bool TryRead(Color32[] pixels, int width, int height, out string text)
     {
-        documentJson = null;
+        text = null;
         if (pixels == null || width < 1 || height < 1 || pixels.Length < width * height)
             return false;
 
-        if (TryDecode(pixels, width, height, out string text) || TryDecodeFlipped(pixels, width, height, out text))
-            return TakeDocument(text, out documentJson);
-
-        return false;
+        return TryDecode(pixels, width, height, out text) || TryDecodeFlipped(pixels, width, height, out text);
     }
 
     bool TryDecode(Color32[] pixels, int width, int height, out string text)
@@ -102,16 +98,6 @@ public class QrGraphCodec
         }
 
         return TryDecode(flipped, width, height, out text);
-    }
-
-    static bool TakeDocument(string text, out string documentJson)
-    {
-        documentJson = null;
-        if (string.IsNullOrEmpty(text) || !text.StartsWith(GraphFile.Prefix, StringComparison.Ordinal))
-            return false;
-
-        documentJson = text.Substring(GraphFile.Prefix.Length);
-        return true;
     }
 
     // Unity stores the first texture row at the bottom. ZXing writes the first row at the top.

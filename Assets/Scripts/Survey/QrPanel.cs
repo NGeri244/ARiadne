@@ -23,7 +23,7 @@ public class QrPanel : MonoBehaviour
         if (session == null)
             return;
 
-        if (!codec.Write(session.DocumentJson, ref texture))
+        if (!codec.Write(session.QrText, ref texture))
         {
             session.SetNote(SurveySession.TooBig);
             return;
@@ -98,7 +98,7 @@ public class QrPanel : MonoBehaviour
                 pixels[i] = new Color32(scanBytes[o], scanBytes[o + 1], scanBytes[o + 2], scanBytes[o + 3]);
             }
 
-            if (!codec.TryRead(pixels, width, height, out string json) || !GraphFile.TryParse(json, out GraphPoint[] points, out GraphLink[] links))
+            if (!codec.TryRead(pixels, width, height, out string text) || !GraphFile.TryParseQrText(text, out GraphPoint[] points, out GraphLink[] links))
             {
                 session.SetNote(SurveySession.ScanFailed);
                 return;
